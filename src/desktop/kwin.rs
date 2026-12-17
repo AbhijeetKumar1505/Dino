@@ -568,16 +568,16 @@ fn inspect_paths(
         return RegistrationCheck {
             ok: false,
             detail: "no desktop entry search path".into(),
-            fix: Some("deskdive register".into()),
+            fix: Some("dino register".into()),
         };
     };
     let failure = |path: &Path, reasons: Vec<String>| RegistrationCheck {
         ok: false,
         detail: format!("{}: {}", path.display(), reasons.join("; ")),
         fix: Some(if path == user_path {
-            "deskdive register --overwrite".into()
+            "dino register --overwrite".into()
         } else {
-            "deskdive register".into()
+            "dino register".into()
         }),
     };
     for path in paths {
@@ -616,7 +616,7 @@ fn inspect_paths(
     RegistrationCheck {
         ok: false,
         detail: format!("{} does not exist", user_path.display()),
-        fix: Some("deskdive register".into()),
+        fix: Some("dino register".into()),
     }
 }
 
@@ -628,7 +628,7 @@ pub fn inspect_current() -> RegistrationCheck {
             return RegistrationCheck {
                 ok: false,
                 detail: error.to_string(),
-                fix: Some("deskdive register".into()),
+                fix: Some("dino register".into()),
             };
         }
     };
@@ -638,7 +638,7 @@ pub fn inspect_current() -> RegistrationCheck {
             return RegistrationCheck {
                 ok: false,
                 detail: error.to_string(),
-                fix: Some("deskdive register".into()),
+                fix: Some("dino register".into()),
             };
         }
     };
@@ -1155,7 +1155,7 @@ mod tests {
         std::fs::write(&user, wrong_exec).unwrap();
         let check = inspect_paths(std::slice::from_ref(&user), exe, &requirements());
         assert!(!check.ok);
-        assert_eq!(check.fix.as_deref(), Some("deskdive register --overwrite"));
+        assert_eq!(check.fix.as_deref(), Some("dino register --overwrite"));
 
         let missing_field =
             "[Desktop Entry]\nType=Application\nName=DeskDive\nExec=\"/tmp/a$b/deskdive\"\n";

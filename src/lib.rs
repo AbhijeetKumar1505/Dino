@@ -9,3 +9,7 @@ pub mod overlay;
 pub mod session;
 #[rustfmt::skip]
 pub mod ui_copy;
+
+/// Dino's release, then the upstream DeskDive version it is built on.
+/// Bump the Dino number for each `dino-v*` release.
+pub const VERSION: &str = concat!("0.2.0 (DeskDive ", env!("CARGO_PKG_VERSION"), ")");

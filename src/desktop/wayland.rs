@@ -522,7 +522,7 @@ fn kwin_timeout() -> DesktopError {
 fn kwin_unauthorized_error(error: &zbus::Error) -> DesktopError {
     DesktopError::Unavailable(format!(
         "KWin ScreenShot2 did not authorize DeskDive ({}); run \
-         `deskdive register` to install ~/.local/share/applications/deskdive.desktop \
+         `dino register` to install ~/.local/share/applications/deskdive.desktop \
          with X-KDE-DBUS-Restricted-Interfaces={KWIN_INTERFACE}",
         kwin_dbus_error(error)
     ))

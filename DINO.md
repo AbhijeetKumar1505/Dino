@@ -32,7 +32,16 @@ To pull upstream updates: `git fetch upstream` then `git merge upstream/main`. K
 
 - Windows mixed-DPI pointer fix: moves, clicks, drags and scrolls land exactly on monitors that mix scale factors, and the reported pointer position is correct. Submitted upstream as [lymvista/DeskDive#71](https://github.com/lymvista/DeskDive/pull/71). Once that merges, the duplicate change resolves on the next upstream merge.
 
-The binary, the crate, environment variables (`DESKDIVE_*`) and config paths still use the name `deskdive`. Renaming them is a planned customization. It touches the crate name, the MCP server name, the installer scripts and the docs, so do it as one deliberate change.
+- Since v0.2.0 the binary is `dino` and the MCP server identifies itself as `dino`. `dino --version` prints Dino's release and the DeskDive version it is built on, for example `dino 0.2.0 (DeskDive 0.3.0)`. Help text and `dino doctor` fixes name the `dino` command.
+
+These deliberately keep the upstream `deskdive` name, so existing settings keep working and upstream merges stay easy:
+- the library crate (`deskdive::` paths)
+- environment variables (`DESKDIVE_*`)
+- config files in `~/.config/deskdive/`
+- the example config `deskdive.example.toml`
+- the Linux KDE desktop entry `deskdive.desktop`
+
+The upstream README, docs and installer scripts still describe DeskDive. Dino's own documentation is this file.
 
 ## License
 

@@ -60,7 +60,7 @@ impl Report {
             }
             let status = if next.is_empty() { "ok" } else { "issues" };
             if next.is_empty() {
-                next.push("deskdive run --text-only");
+                next.push("dino run --text-only");
             }
             serde_json::to_writer(
                 &mut out,
@@ -125,9 +125,9 @@ async fn worker(report: &mut Report, name: &str, minor: u8, modules: &str) {
 }
 
 #[cfg(target_os = "linux")]
-const DISPLAY_FIX: &str = "xvfb-run -a deskdive doctor";
+const DISPLAY_FIX: &str = "xvfb-run -a dino doctor";
 #[cfg(not(target_os = "linux"))]
-const DISPLAY_FIX: &str = "deskdive run --headless --text-only";
+const DISPLAY_FIX: &str = "dino run --headless --text-only";
 
 #[cfg(target_os = "linux")]
 fn extensions(report: &mut Report) {
@@ -180,7 +180,7 @@ async fn wayland_display(report: &mut Report) -> Result<(), super::Error> {
             );
         }
     }
-    let fix = "install a Wayland capture tool (grim on wlroots, or spectacle on KDE Plasma); on KDE run deskdive register";
+    let fix = "install a Wayland capture tool (grim on wlroots, or spectacle on KDE Plasma); on KDE run dino register";
     let desktop = match deskdive::desktop::desktop_for(Session::Wayland) {
         Ok(desktop) => desktop,
         Err(e) => {
@@ -246,7 +246,7 @@ async fn display(report: &mut Report, hud: overlay::HudOptions) -> Result<(), su
                     "Display session",
                     false,
                     reason,
-                    "deskdive doctor --session wayland (or --session x11)",
+                    "dino doctor --session wayland (or --session x11)",
                 );
                 return Ok(());
             }
@@ -426,7 +426,7 @@ async fn models(report: &mut Report, config: &RoutingConfig) {
         Err(error) => {
             let fix = match &error {
                 ModelError::MissingEnv { variable, .. } => key_fix(variable),
-                _ => "deskdive doctor --config deskdive.example.toml".into(),
+                _ => "dino doctor --config deskdive.example.toml".into(),
             };
             report.check("Model routing", false, error.to_string(), fix);
         }
@@ -447,7 +447,7 @@ async fn models(report: &mut Report, config: &RoutingConfig) {
             (Some("127.0.0.1"), Some(8000)) => {
                 "(cd engine/vlx && .venv/bin/python -m deskdive_vlx --model-dir \"$VLX_MODEL_DIR\" --device cuda:0)"
             }
-            _ => "deskdive doctor --config deskdive.example.toml",
+            _ => "dino doctor --config deskdive.example.toml",
         };
         report.check(
             url.origin().ascii_serialization(),
@@ -471,7 +471,7 @@ pub async fn run(
     let config = match config {
         Ok(config) => config,
         Err(error) => {
-            let fix = "deskdive doctor --config deskdive.example.toml";
+            let fix = "dino doctor --config deskdive.example.toml";
             if json {
                 report.check("Configuration", false, error.to_string(), fix);
                 report.print(true)?;
@@ -513,7 +513,7 @@ pub async fn run(
         if cfg!(windows) {
             "Start-Process https://www.nvidia.com/drivers/"
         } else if cfg!(target_os = "macos") {
-            "deskdive run --text-only"
+            "dino run --text-only"
         } else {
             "xdg-open https://www.nvidia.com/drivers/"
         },

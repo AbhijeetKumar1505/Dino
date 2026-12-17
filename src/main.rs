@@ -26,12 +26,12 @@ type Error = Box<dyn std::error::Error + Send + Sync>;
 
 macro_rules! examples {
     ($($command:literal),+ $(,)?) => {
-        concat!("EXAMPLES", $("\n  deskdive ", $command,)+ "\n\nDocumentation  ", env!("CARGO_PKG_HOMEPAGE"))
+        concat!("EXAMPLES", $("\n  dino ", $command,)+ "\n\nDocumentation  ", env!("CARGO_PKG_HOMEPAGE"))
     };
 }
 
 #[derive(Parser)]
-#[command(version, about = "Control your desktop with text or voice.",
+#[command(name = "dino", version = deskdive::VERSION, about = "Control your desktop with text or voice.",
     after_help = examples!("doctor", "run --text-only", "mcp --print-config"))]
 struct Cli {
     /// Load model routes and profiles from a TOML file.
@@ -241,7 +241,7 @@ fn plan(
         }
         Outcome::Headless => Plan::Fail(
             "No display found. Run inside a graphical session, or use \
-             `deskdive run --headless --text-only` for conversation only."
+             `dino run --headless --text-only` for conversation only."
                 .into(),
         ),
         // Variables point at a display server that is not there. As without any
@@ -329,7 +329,7 @@ fn linux_desktop(command: &Command) -> Result<Arc<dyn DesktopBackend>, Error> {
                 let path = session::remember(answer.session)?;
                 eprintln!(
                     "Saved to {}. To be asked again, run with --forget-session, \
-                     for example `deskdive run --forget-session`.",
+                     for example `dino run --forget-session`.",
                     path.display()
                 );
             }
@@ -465,7 +465,7 @@ fn dispatch(cli: Cli) -> Result<(), Error> {
             // Printing changes nothing, so forgetting would silently not happen.
             return Err(
                 "--forget-session cannot be combined with `mcp --print-config`, \
-                 which only prints. Run `deskdive run --forget-session` on its own first."
+                 which only prints. Run `dino run --forget-session` on its own first."
                     .into(),
             );
         }
@@ -498,7 +498,7 @@ fn dispatch(cli: Cli) -> Result<(), Error> {
                 PathBuf::from(scale.to_string()),
             ]);
         }
-        let config = serde_json::json!({"mcp":{"servers":{"deskdive":{
+        let config = serde_json::json!({"mcp":{"servers":{"dino":{
             "type":"local", "command":serde_json::to_value(command)?
         }}}});
         let mut stdout = io::stdout().lock();
