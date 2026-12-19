@@ -4,8 +4,8 @@ version = "0.3.0"
 edition = "2024"
 rust-version = "1.89"
 description = "Native Rust real-time voice and vision desktop control agent"
-repository = "https://github.com/lymvista/DeskDive"
-homepage = "https://lymvista.github.io/DeskDive/"
+repository = "https://github.com/AbhijeetKumar1505/Dino"
+homepage = "https://github.com/AbhijeetKumar1505/Dino#readme"
 license = "MIT OR Apache-2.0"
 
 # Dino ships the binary as `dino`. The library crate keeps the upstream name

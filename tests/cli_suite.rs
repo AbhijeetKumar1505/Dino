@@ -35,7 +35,7 @@ fn help_describes_all_four_commands_and_their_options() {
                     .count()
             )
         );
-        assert!(help.contains("https://lymvista.github.io/DeskDive/"));
+        assert!(help.contains(env!("CARGO_PKG_HOMEPAGE")));
         assert!(!help.contains("--demo"));
         for option in options {
             assert!(usage.contains(option), "Missing {option} in {args:?}");

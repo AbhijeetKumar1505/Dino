@@ -515,7 +515,11 @@ fn dispatch(cli: Cli) -> Result<(), Error> {
                 .with_ansi(false)
                 .without_time()
                 .with_filter(tracing_subscriber::filter::filter_fn(|meta| {
-                    meta.target().starts_with("deskdive")
+                    // The library crate keeps the upstream name; the binary crate is `dino`.
+                    let target = meta.target();
+                    target.starts_with("deskdive")
+                        || target == "dino"
+                        || target.starts_with("dino::")
                 })),
         )
         .init();
@@ -530,7 +534,7 @@ fn main() -> ExitCode {
     match dispatch(Cli::parse()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("DeskDive: {e}");
+            eprintln!("Dino: {e}");
             ExitCode::FAILURE
         }
     }
