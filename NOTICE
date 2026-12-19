@@ -1,3 +1,18 @@
+Dino
+Copyright (c) 2026 Abhijeet Kumar and Dino contributors
+https://github.com/AbhijeetKumar1505/Dino
+
+Dino is a modified version of DeskDive (https://github.com/lymvista/DeskDive),
+Copyright (c) 2026 DeskDive contributors, used under MIT OR Apache-2.0.
+Dino's changes are under the same terms. DINO.md lists what Dino changed,
+including the modified source files. Dino is not affiliated with or endorsed
+by the DeskDive project.
+
+The demo recording and images in assets/dino/ were created for Dino and are
+covered by the same terms.
+
+The notices below come from DeskDive and are kept unchanged.
+
 DeskDive
 
 Design and protocol credits
