@@ -16,7 +16,7 @@
   - The HUD **Stop** button, or Escape pressed twice, stops it.
   - Risky actions (delete, send, pay, publish and similar) wait for *your* click on **Confirm**.
 - **No LLM required by Dino itself.** In MCP mode your agent is the brain. Dino doesn't call any model or send your screen anywhere on its own.
-- **One native binary** (Rust, about 14 MB on Windows), with no Python or Node needed at runtime.
+- **One native binary** (Rust, about 18 MB on Windows), with no Python or Node needed at runtime.
 
 ## Quick start (Windows)
 
