@@ -40,6 +40,8 @@ cargo install --locked --git https://github.com/AbhijeetKumar1505/Dino
 
 `dino mcp` speaks MCP over stdin and stdout. Use the absolute path to `dino` (`dino mcp --print-config` prints it).
 
+**Shortcut:** `dino connect claude-code` (or `codex`, `cursor`, `opencode`) adds a user-level `dino` entry that points at the `dino` you ran. It leaves an existing `dino` entry alone, and `dino disconnect <host>` removes only an entry that points at that binary. To set it up by hand instead:
+
 - **Claude Code**, for all your projects:
   ```sh
   claude mcp add --scope user --transport stdio dino -- "C:\path\to\dino.exe" mcp
@@ -99,9 +101,9 @@ The harness's LLM looks at Dino's screenshots and decides which tool to call nex
 
 ## What Dino changes from DeskDive
 
-Dino is built on [DeskDive](https://github.com/lymvista/DeskDive) by the DeskDive contributors, and keeps its history and license. On top of it, Dino:
-- **Fixes Windows pointer accuracy on mixed-DPI layouts.** Clicks used to land up to 269 px off, sometimes on the wrong monitor. Also submitted upstream as [lymvista/DeskDive#71](https://github.com/lymvista/DeskDive/pull/71).
-- **Ships as `dino`.** The binary and the MCP server are named `dino`, and `dino --version` shows both versions, for example `dino 0.2.1 (DeskDive 0.3.0)`.
+Dino is built on [DeskDive](https://github.com/lymvista/DeskDive) v0.4.0 by the DeskDive contributors, and keeps its history and license. On top of it, Dino:
+- **Fixed Windows pointer accuracy on mixed-DPI layouts first.** Clicks used to land up to 269 px off, sometimes on the wrong monitor. The fix was submitted upstream as [lymvista/DeskDive#71](https://github.com/lymvista/DeskDive/pull/71). DeskDive v0.4.0 now ships an equivalent fix, and Dino keeps a hardware test for it.
+- **Ships as `dino`.** The binary and the MCP server are named `dino`, and `dino --version` shows both versions, for example `dino 0.2.1 (DeskDive 0.4.0)`.
 - **Adds** this documentation, the architecture guide and the reproducible draw.io demo.
 
 Details are in [`DINO.md`](DINO.md). Upstream DeskDive documentation, including translations, is kept in `docs/` and `README.zh-CN.md` for reference. It describes DeskDive, so substitute `dino` for `deskdive` in its commands.

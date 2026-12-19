@@ -20,6 +20,15 @@ pub(super) fn focused(observation: &Observation, target: &str) -> bool {
 }
 
 pub(super) async fn launch(intent: &str, target: &str) -> Result<(), ControlError> {
+    #[cfg(target_os = "windows")]
+    if intent == "launch_app" {
+        return crate::desktop::win32::launch_app(target)
+            .await
+            .map_err(|err| match err {
+                DesktopError::InvalidInput(msg) => ControlError::InvalidRequest(msg),
+                other => ControlError::from(other),
+            });
+    }
     let mut command = launcher(intent, target)?;
     let status = command
         .stdin(Stdio::null())
@@ -36,7 +45,10 @@ pub(super) async fn launch(intent: &str, target: &str) -> Result<(), ControlErro
 }
 
 fn launcher(intent: &str, target: &str) -> Result<Command, ControlError> {
-    if target.trim().is_empty() || target.starts_with('-') || target.contains(char::is_control) {
+    if target.trim().is_empty()
+        || target.trim().starts_with('-')
+        || target.contains(char::is_control)
+    {
         return Err(ControlError::InvalidRequest("Invalid native target".into()));
     }
     if intent == "open_url"
@@ -47,9 +59,18 @@ fn launcher(intent: &str, target: &str) -> Result<Command, ControlError> {
             "Expected an HTTP or HTTPS URL".into(),
         ));
     }
+    #[cfg(not(target_os = "windows"))]
     if intent == "launch_app" && target.contains(['/', '\\']) {
         return Err(ControlError::InvalidRequest(
             "Expected an application name".into(),
+        ));
+    }
+    #[cfg(target_os = "windows")]
+    if intent == "launch_app" {
+        crate::desktop::win32_plan::app_target(target)
+            .map_err(|e| ControlError::InvalidRequest(e.to_string()))?;
+        return Err(ControlError::InvalidRequest(
+            "Windows launch_app routes directly through desktop::win32::launch_app".into(),
         ));
     }
     #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
@@ -80,16 +101,15 @@ fn launcher(intent: &str, target: &str) -> Result<Command, ControlError> {
     {
         if intent == "focus_window" {
             command = Command::new("powershell.exe");
-            command.env("DESKDIVE_FOCUS", target)
-                .args(["-NoProfile", "-NonInteractive", "-Command",
-                    "if (!(New-Object -ComObject WScript.Shell).AppActivate($env:DESKDIVE_FOCUS)) { exit 1 }"]);
+            command.env("DESKDIVE_FOCUS", target).args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                "if (!(New-Object -ComObject WScript.Shell).AppActivate($env:DESKDIVE_FOCUS)) { exit 1 }",
+            ]);
         } else {
             command = Command::new("explorer.exe");
-            if intent == "launch_app" {
-                command.arg(format!("shell:AppsFolder\\{target}"));
-            } else {
-                command.arg(target);
-            }
+            command.arg(target);
         }
     }
     #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
@@ -131,6 +151,16 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn windows_focus_and_url_use_expected_native_commands() {
+        let focus = launcher("focus_window", "Notepad").unwrap();
+        assert_eq!(focus.as_std().get_program(), "powershell.exe");
+        let url = launcher("open_url", "https://example.org").unwrap();
+        assert_eq!(url.as_std().get_program(), "explorer.exe");
+        assert!(crate::desktop::win32_plan::app_target(r#""C:\Tools\My App.exe""#).is_ok());
+    }
+
     #[test]
     fn invalid_targets_are_rejected_before_creating_a_native_command() {
         for (intent, target) in [
@@ -138,6 +168,7 @@ mod tests {
             ("open_url", "text without a scheme"),
             ("launch_app", "/tmp/program"),
             ("launch_app", "-h"),
+            ("launch_app", " -h"),
             ("focus_window", "  "),
             ("focus_window", "foo\nbar"),
         ] {

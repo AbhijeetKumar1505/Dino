@@ -11,13 +11,14 @@ use core_graphics::{
 };
 use foreign_types::ForeignType;
 use std::ffi::{CStr, c_char, c_void};
+use std::ptr::NonNull;
 
 #[derive(Clone, Copy)]
 pub(crate) struct Screen {
     pub(crate) points: CGRect,
     pub(crate) pixels: Rect,
     pub(crate) scale: f64,
-    id: u32,
+    pub(crate) id: u32,
     primary: bool,
 }
 
@@ -28,6 +29,7 @@ impl Screen {
             bounds: self.pixels,
             primary: self.primary,
             scale_factor: self.scale,
+            work_area: None,
         }
     }
 
@@ -124,45 +126,78 @@ pub(crate) fn screens() -> Result<Vec<Screen>, DesktopError> {
     Ok(screens)
 }
 
-unsafe extern "C" {
-    fn dd_has_screenshots() -> bool;
-    fn dd_screenshot(
-        id: u32,
-        width: u32,
-        height: u32,
-        canvas: u32,
-        pill: u32,
-        status: *mut i64,
-    ) -> *mut core_graphics::sys::CGImage;
+#[repr(C)]
+struct Screenshot {
+    display: u32,
+    width: u32,
+    height: u32,
+    generation: u64,
+    image: Option<NonNull<core_graphics::sys::CGImage>>,
 }
 
-fn screenshot(screen: &Screen, hud: Option<Hud>) -> Result<CGImage, DesktopError> {
-    let [canvas, pill] = hud.map(|h| h.ids).unwrap_or_default();
-    let mut status = 0;
-    // The bridge returns a retained image and never stores the status pointer.
-    let raw = unsafe {
-        dd_screenshot(
-            screen.id,
-            screen.pixels.width,
-            screen.pixels.height,
-            canvas,
-            pill,
-            &mut status,
+impl Screenshot {
+    fn new(screen: &Screen) -> Self {
+        Self {
+            display: screen.id,
+            width: screen.pixels.width,
+            height: screen.pixels.height,
+            generation: 0,
+            image: None,
+        }
+    }
+
+    fn take_image(&mut self) -> Option<CGImage> {
+        // A successful bridge call transfers one retained reference.
+        self.image
+            .take()
+            .map(|image| unsafe { CGImage::from_ptr(image.as_ptr()) })
+    }
+}
+
+impl Drop for Screenshot {
+    fn drop(&mut self) {
+        drop(self.take_image());
+    }
+}
+
+unsafe extern "C" {
+    fn dd_has_screenshots() -> bool;
+    fn dd_screenshots(
+        screens: *mut Screenshot,
+        count: usize,
+        ids: *const u32,
+        excluded_count: usize,
+        failed_display: *mut u32,
+    ) -> i64;
+}
+
+use super::filter::{FilterCacheState, active_ids};
+
+#[unsafe(no_mangle)]
+extern "C" fn dd_filter_covers(old: FilterCacheState, next: FilterCacheState) -> bool {
+    old.covers(next)
+}
+
+fn screenshots(screens: &mut [Screenshot], ids: [u32; 3]) -> Result<(), DesktopError> {
+    let (ids, count) = active_ids(ids);
+    let mut failed_display = 0;
+    // The bridge copies its inputs and transfers images only when the batch succeeds.
+    let status = unsafe {
+        dd_screenshots(
+            screens.as_mut_ptr(),
+            screens.len(),
+            ids.as_ptr(),
+            count,
+            &mut failed_display,
         )
     };
-    if raw.is_null() && status == i64::MIN {
-        return Err(DesktopError::Backend(format!(
-            "ScreenCaptureKit display {}: incomplete HUD window exclusion",
-            screen.id
-        )));
-    }
-    if raw.is_null() {
-        return Err(DesktopError::Backend(format!(
-            "ScreenCaptureKit display {} (error {status})",
-            screen.id
-        )));
-    }
-    Ok(unsafe { CGImage::from_ptr(raw) })
+    let message = match (status, failed_display) {
+        (i64::MIN, _) => "ScreenCaptureKit: incomplete HUD window exclusion".into(),
+        (0, 0) => return Ok(()),
+        (status, 0) => format!("ScreenCaptureKit capture (error {status})"),
+        (status, display) => format!("ScreenCaptureKit display {display} (error {status})"),
+    };
+    Err(DesktopError::Backend(message))
 }
 
 pub(crate) fn capture_capabilities() -> (bool, bool) {
@@ -188,11 +223,115 @@ pub(crate) fn capture_capabilities() -> (bool, bool) {
 }
 
 pub(super) fn capture(screens: &[Screen], bounds: Rect) -> Result<RgbaImage, DesktopError> {
-    if !ScreenCaptureAccess.preflight() {
-        return Err(DesktopError::Unavailable(
-            "CGPreflightScreenCaptureAccess".into(),
+    let check_access = || require_permission(ScreenCaptureAccess.preflight(), "Screen Recording");
+    check_access()?;
+    let (excluded, generation) =
+        HUD.lock().unwrap().snapshot().ok_or_else(|| {
+            DesktopError::Backend("HUD window IDs unavailable for capture".into())
+        })?;
+    let before = filter::FilterCacheState {
+        generation,
+        display: screens.first().map_or(0, |s| s.id),
+        ids: excluded,
+    };
+    let frame = capture_displays(screens, bounds, excluded, generation).or_else(|error| {
+        // Access can be revoked while the native batch is in flight.
+        check_access()?;
+        Err(error)
+    })?;
+    if !HUD.lock().unwrap().post_capture_covered(before) {
+        return Err(DesktopError::Backend(
+            "HUD windows changed during capture".into(),
         ));
     }
+    Ok(frame)
+}
+
+fn capture_displays(
+    screens: &[Screen],
+    bounds: Rect,
+    excluded: [u32; 3],
+    generation: u64,
+) -> Result<RgbaImage, DesktopError> {
+    let selected = screens
+        .iter()
+        .filter(|s| bounds.contains(s.pixels.x, s.pixels.y));
+    if unsafe { dd_has_screenshots() } {
+        let mut targets = selected.clone().map(Screenshot::new);
+        let mut first = targets.next();
+        let mut batch;
+        let requests = if let Some(second) = targets.next() {
+            batch = Vec::with_capacity(screens.len());
+            batch.extend(first);
+            batch.push(second);
+            batch.extend(targets);
+            batch.as_mut_slice()
+        } else {
+            first.as_mut_slice()
+        };
+        for request in requests.iter_mut() {
+            request.generation = generation;
+        }
+        screenshots(requests, excluded)?;
+        return compose_screenshots(bounds, selected, requests);
+    }
+
+    let windows = if excluded != [0; 3] {
+        // Window IDs are stored as pointer-sized values, not CFNumbers.
+        let mut ids = window::create_window_list(window::kCGWindowListOptionOnScreenOnly, 0)
+            .ok_or_else(|| DesktopError::Backend("CGWindowListCreate".into()))?
+            .get_all_values();
+        ids.retain(|id| !excluded.contains(&(*id as usize as u32)));
+        Some(CFArray::from_copyable(&ids))
+    } else {
+        None
+    };
+    compose(
+        bounds,
+        selected.map(|s| {
+            let image = if let Some(windows) = &windows {
+                window::create_image_from_array(
+                    s.points,
+                    windows.to_untyped(),
+                    window::kCGWindowImageBestResolution,
+                )
+            } else {
+                CGDisplay::new(s.id).image()
+            }
+            .ok_or_else(|| DesktopError::Backend(format!("Quartz display capture ({})", s.id)))?;
+            Ok((s.pixels, image))
+        }),
+    )
+}
+
+fn compose_screenshots<'a>(
+    bounds: Rect,
+    screens: impl Iterator<Item = &'a Screen>,
+    requests: &mut [Screenshot],
+) -> Result<RgbaImage, DesktopError> {
+    compose(
+        bounds,
+        screens.zip(requests).map(|(screen, request)| {
+            let image = request.take_image().ok_or_else(|| {
+                DesktopError::Backend(format!("Missing ScreenCaptureKit display {}", screen.id))
+            })?;
+            if image.width() != screen.pixels.width as usize
+                || image.height() != screen.pixels.height as usize
+            {
+                return Err(DesktopError::Backend(format!(
+                    "ScreenCaptureKit display {} changed size during capture",
+                    screen.id
+                )));
+            }
+            Ok((screen.pixels, image))
+        }),
+    )
+}
+
+fn compose(
+    bounds: Rect,
+    images: impl IntoIterator<Item = Result<(Rect, CGImage), DesktopError>>,
+) -> Result<RgbaImage, DesktopError> {
     let mut frame = RgbaImage::new(bounds.width, bounds.height);
     // The context borrows the frame allocation, and is dropped before the frame is returned.
     let context = CGContext::create_bitmap_context(
@@ -204,35 +343,8 @@ pub(super) fn capture(screens: &[Screen], bounds: Rect) -> Result<RgbaImage, Des
         &CGColorSpace::create_device_rgb(),
         kCGBitmapByteOrder32Big | kCGImageAlphaPremultipliedLast,
     );
-    let hud = *HUD.lock().unwrap();
-    let modern = unsafe { dd_has_screenshots() };
-    let windows = if let Some(hud) = hud.filter(|_| !modern) {
-        // Window IDs are stored as pointer-sized values, not CFNumbers.
-        let mut ids = window::create_window_list(window::kCGWindowListOptionOnScreenOnly, 0)
-            .ok_or_else(|| DesktopError::Backend("CGWindowListCreate".into()))?
-            .get_all_values();
-        ids.retain(|id| !hud.ids.contains(&(*id as usize as u32)));
-        Some(CFArray::from_copyable(&ids))
-    } else {
-        None
-    };
-    for s in screens {
-        let b = s.pixels;
-        if !bounds.contains(b.x, b.y) {
-            continue;
-        }
-        let image = if modern {
-            Some(screenshot(s, hud)?)
-        } else if let Some(windows) = &windows {
-            window::create_image_from_array(
-                s.points,
-                windows.to_untyped(),
-                window::kCGWindowImageBestResolution,
-            )
-        } else {
-            CGDisplay::new(s.id).image()
-        }
-        .ok_or_else(|| DesktopError::Backend(format!("Quartz display capture ({})", s.id)))?;
+    for image in images {
+        let (b, image) = image?;
         let offset = CGPoint::new(
             f64::from(b.x - bounds.x),
             f64::from(bounds.height) - f64::from(b.y - bounds.y) - f64::from(b.height),
@@ -252,13 +364,38 @@ unsafe extern "C" {
     fn CGRectMakeWithDictionaryRepresentation(value: Ref, rect: *mut CGRect) -> bool;
 }
 
+// NSWorkspace can keep reporting the first application on a capture worker
+// without a running AppKit event loop. Query the current focus synchronously.
+fn focused_pid() -> Option<i32> {
+    unsafe extern "C" {
+        fn AXUIElementGetPid(element: CFRef, pid: *mut i32) -> i32;
+    }
+    unsafe {
+        if AXIsProcessTrusted() == 0 {
+            return None;
+        }
+        let system = AXUIElementCreateSystemWide();
+        if system.is_null() {
+            return None;
+        }
+        let system = OwnedCF(system);
+        AXUIElementSetMessagingTimeout(system.0, 0.15);
+        let app = system.attribute(c"AXFocusedApplication").ok()??;
+        if CFGetTypeID(app.0) != AXUIElementGetTypeID() {
+            return None;
+        }
+        let mut pid = 0;
+        (AXUIElementGetPid(app.0, &mut pid) == 0 && pid > 0).then_some(pid)
+    }
+}
+
 pub(super) fn active_window(screens: &[Screen]) -> Option<WindowInfo> {
     let _pool = Pool::new();
-    let pid = unsafe {
+    let pid = focused_pid().unwrap_or_else(|| unsafe {
         let workspace = msg!(class(c"NSWorkspace"), c"sharedWorkspace", Id);
         let front = msg!(workspace, c"frontmostApplication", Id);
         msg!(front, c"processIdentifier", i32)
-    };
+    });
     if pid <= 0 {
         return None;
     }
@@ -305,6 +442,7 @@ pub(super) fn active_window(screens: &[Screen]) -> Option<WindowInfo> {
                     None
                 };
             return Some(WindowInfo {
+                editable: None, // Quartz window metadata does not identify the focused control.
                 id: id.to_string(),
                 title: string(window::kCGWindowName.cast()).unwrap_or_default(),
                 app: string(window::kCGWindowOwnerName.cast()),
@@ -320,19 +458,284 @@ mod tests {
     use super::*;
 
     #[test]
+    #[ignore = "requires Accessibility and open Finder and TextEdit windows, changes focus"]
+    fn capture_worker_tracks_frontmost_application_changes() {
+        let displays = screens().unwrap();
+        let mut previous = None;
+        let mut first = None;
+        for name in ["Finder", "TextEdit", "Finder"] {
+            assert!(
+                std::process::Command::new("open")
+                    .args(["-a", name])
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+            let app = loop {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                if let Some(app) = active_window(&displays).and_then(|w| w.app)
+                    && previous.as_ref() != Some(&app)
+                {
+                    break app;
+                }
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "stale focus after {name}"
+                );
+            };
+            first.get_or_insert_with(|| app.clone());
+            previous = Some(app);
+        }
+        assert_eq!(previous, first);
+    }
+
+    const FIXTURE_BOUNDS: Rect = Rect {
+        x: -2,
+        y: -1,
+        width: 6,
+        height: 4,
+    };
+
+    fn fixture_screens() -> [Screen; 2] {
+        let left = Rect {
+            width: 2,
+            height: 2,
+            ..FIXTURE_BOUNDS
+        };
+        let right = Rect {
+            x: 1,
+            y: 0,
+            width: 3,
+            height: 3,
+        };
+        [(1, left), (2, right)].map(|(id, pixels)| Screen {
+            id,
+            pixels,
+            points: CGRect::default(),
+            scale: 1.,
+            primary: id == 1,
+        })
+    }
+
+    #[repr(C)]
+    #[derive(Default)]
+    struct CaptureStats {
+        lookups: u32,
+        starts: u32,
+        excluded: [u32; 2],
+        completed: u32,
+        late: u32,
+        failure: u32,
+    }
+
+    #[repr(u32)]
+    #[derive(Debug)]
+    enum Scenario {
+        Success,
+        LateImage,
+        LateSignal,
+        DisplayError,
+        HidePanel,
+        MissingPanel,
+    }
+
+    #[link(name = "deskdive_capture_fixture", kind = "static")]
+    unsafe extern "C" {
+        fn dd_test_capture(
+            screens: *mut Screenshot,
+            images: *const *mut core_graphics::sys::CGImage,
+            ids: *const u32,
+            excluded_count: usize,
+            scenario: Scenario,
+            stats: *mut CaptureStats,
+        ) -> i64;
+    }
+
+    fn fixture_capture(ids: [u32; 3], scenario: Scenario) -> (i64, CaptureStats, [Screenshot; 2]) {
+        let tile = |screen: &Screen, red, blue| {
+            let width = screen.pixels.width as usize;
+            let height = screen.pixels.height as usize;
+            let context = CGContext::create_bitmap_context(
+                None,
+                width,
+                height,
+                8,
+                width * 4,
+                &CGColorSpace::create_device_rgb(),
+                kCGBitmapByteOrder32Big | kCGImageAlphaPremultipliedLast,
+            );
+            context.set_rgb_fill_color(red, 0., blue, 1.);
+            context.fill_rect(CGRect::new(
+                &CGPoint::default(),
+                &CGSize::new(width as f64, height as f64),
+            ));
+            context.create_image().unwrap()
+        };
+        let displays = fixture_screens();
+        let images = [tile(&displays[0], 1., 0.), tile(&displays[1], 0., 1.)];
+        capture_images(ids, scenario, images)
+    }
+
+    fn capture_images(
+        ids: [u32; 3],
+        scenario: Scenario,
+        images: [CGImage; 2],
+    ) -> (i64, CaptureStats, [Screenshot; 2]) {
+        let mut requests = fixture_screens().each_ref().map(Screenshot::new);
+        let (ids, count) = active_ids(ids);
+        let mut stats = CaptureStats::default();
+        let status = unsafe {
+            dd_test_capture(
+                requests.as_mut_ptr(),
+                images.each_ref().map(CGImage::as_ptr).as_ptr(),
+                ids.as_ptr(),
+                count,
+                scenario,
+                &mut stats,
+            )
+        };
+        (status, stats, requests)
+    }
+
+    #[test]
+    fn consecutive_batches_release_native_images_on_success_timeout_and_error() {
+        use core_graphics::{base::kCGRenderingIntentDefault, data_provider::CGDataProvider};
+
+        for (scenario, status) in [
+            (Scenario::Success, 0),
+            (Scenario::LateImage, 60),
+            (Scenario::DisplayError, 42),
+            (Scenario::LateSignal, 0),
+        ] {
+            // CGDataProvider releases its Arc when the last image reference is dropped.
+            let pixels = Arc::new([0u8; 3 * 3 * 4]);
+            let images = fixture_screens().map(|screen| {
+                let width = screen.pixels.width as usize;
+                CGImage::new(
+                    width,
+                    screen.pixels.height as usize,
+                    8,
+                    32,
+                    width * 4,
+                    &CGColorSpace::create_device_rgb(),
+                    kCGBitmapByteOrder32Big | kCGImageAlphaPremultipliedLast,
+                    &CGDataProvider::from_buffer(pixels.clone()),
+                    false,
+                    kCGRenderingIntentDefault,
+                )
+            });
+            let (actual, stats, requests) = capture_images([0; 3], scenario, images);
+            assert_eq!(actual, status);
+            assert_eq!(
+                (stats.lookups, stats.starts, stats.excluded),
+                (1, 2, [0, 0])
+            );
+            drop(requests);
+            assert_eq!(Arc::strong_count(&pixels), 1);
+        }
+    }
+
+    #[test]
+    fn capture_fixture_rejects_resized_display_without_stretching_pixels() {
+        let (status, _, mut requests) = fixture_capture([1, 2, 0], Scenario::Success);
+        assert_eq!(status, 0);
+        let mut displays = fixture_screens();
+        displays[0].pixels.width += 1;
+        assert!(matches!(
+            compose_screenshots(FIXTURE_BOUNDS, displays.iter(), &mut requests),
+            Err(DesktopError::Backend(message)) if message.contains("display 1 changed size")
+        ));
+    }
+
+    #[test]
+    fn capture_fixture_preserves_pixels_and_excludes_both_hud_windows() {
+        let expected = RgbaImage::from_fn(6, 4, |x, y| {
+            image::Rgba(if x < 2 && y < 2 {
+                [255, 0, 0, 255]
+            } else if x >= 3 && y >= 1 {
+                [0, 0, 255, 255]
+            } else {
+                [0, 0, 0, 0]
+            })
+        });
+        for scenario in [Scenario::Success, Scenario::LateSignal] {
+            let (status, stats, mut requests) = fixture_capture([1, 2, 0], scenario);
+            assert_eq!(status, 0);
+            assert_eq!((stats.lookups, stats.starts, stats.completed), (1, 2, 2));
+            assert_eq!(stats.excluded, [0b011; 2]);
+            let frame =
+                compose_screenshots(FIXTURE_BOUNDS, fixture_screens().iter(), &mut requests)
+                    .unwrap();
+            assert_eq!(frame, expected);
+        }
+    }
+
+    #[test]
+    fn cached_filters_cover_ordered_out_panel_and_hidden_hud() {
+        let (status, stats, _) = fixture_capture([1, 2, 3], Scenario::HidePanel);
+        assert_eq!(status, 0);
+        assert_eq!(
+            (stats.lookups, stats.starts, stats.excluded),
+            (1, 6, [7; 2])
+        );
+    }
+
+    #[test]
+    fn newly_visible_panel_requires_a_fresh_complete_filter() {
+        let (status, stats, requests) = fixture_capture([1, 2, 0], Scenario::MissingPanel);
+        assert_eq!(status, i64::MIN);
+        assert_eq!((stats.lookups, stats.starts), (2, 2));
+        assert!(requests.iter().all(|r| r.image.is_none()));
+    }
+
+    #[test]
+    fn capture_fixture_rejects_incomplete_hud_exclusion_before_capturing() {
+        for ids in [[1, u32::MAX, 0], [u32::MAX, 2, 0], [1, 2, u32::MAX]] {
+            let (status, stats, requests) = fixture_capture(ids, Scenario::Success);
+            assert_eq!(status, i64::MIN);
+            assert_eq!((stats.lookups, stats.starts), (1, 0));
+            assert!(requests.iter().all(|request| request.image.is_none()));
+        }
+    }
+
+    #[test]
+    fn capture_fixture_discards_partial_batches() {
+        for (scenario, expected) in [
+            (Scenario::LateImage, (60, 0, 1, 1)),
+            (Scenario::DisplayError, (42, 2, 2, 0)),
+        ] {
+            let (status, stats, requests) = fixture_capture([1, 2, 0], scenario);
+            // Darwin ETIMEDOUT is 60. The scripted display error is 42.
+            assert_eq!(
+                (status, stats.failure, stats.completed, stats.late),
+                expected
+            );
+            assert_eq!((stats.lookups, stats.starts), (1, 2));
+            assert!(requests.iter().all(|request| request.image.is_none()));
+        }
+    }
+
+    #[test]
+    #[ignore = "requires macOS 14+ and screen recording permission"]
+    fn screen_capture_kit_consecutive_frames() {
+        assert!(unsafe { dd_has_screenshots() });
+        let displays = screens().unwrap();
+        let bounds = displays[0].pixels;
+        for _ in 0..8 {
+            let started = std::time::Instant::now();
+            let frame = capture(&displays, bounds).unwrap();
+            assert_eq!(frame.dimensions(), (bounds.width, bounds.height));
+            eprintln!("ScreenCaptureKit frame {:?}", started.elapsed());
+        }
+    }
+
+    #[test]
     #[ignore = "requires macOS 14+, screen recording permission and a visible window"]
     fn screen_capture_kit_requires_complete_hud_exclusion() {
         assert!(unsafe { dd_has_screenshots() });
         let display = screens().unwrap()[0];
-        let grab = |ids| {
-            screenshot(
-                &display,
-                Some(Hud {
-                    ids,
-                    pill: CGRect::default(),
-                }),
-            )
-        };
+        let grab = |ids| screenshots(&mut [Screenshot::new(&display)], ids);
         // Pick an ID that ScreenCaptureKit actually exposes. The Quartz
         // list can also include system windows that aren't shareable.
         let windows = window::create_window_list(window::kCGWindowListOptionOnScreenOnly, 0)
@@ -342,13 +745,13 @@ mod tests {
             .into_iter()
             .map(|id| id as usize as u32)
             .filter(|&id| id != 0)
-            .find(|&id| grab([id, 0]).is_ok())
+            .find(|&id| grab([id, 0, 0]).is_ok())
             .expect("a shareable window");
-        grab([0, visible]).unwrap();
+        grab([0, visible, 0]).unwrap();
         for ids in [
-            [visible, u32::MAX],
-            [u32::MAX, visible],
-            [u32::MAX, u32::MAX - 1],
+            [visible, u32::MAX, 0],
+            [u32::MAX, visible, 0],
+            [u32::MAX, u32::MAX - 1, 0],
         ] {
             assert!(matches!(grab(ids), Err(DesktopError::Backend(msg))
                 if msg.contains("incomplete HUD window exclusion")));

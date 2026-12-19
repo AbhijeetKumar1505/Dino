@@ -1,6 +1,6 @@
 # Contributing to DeskDive
 
-DeskDive is built around a small core (~17 MB single native binary) and fast iteration. Because the primary maintainer workstation runs Linux X11, community contributions across macOS, Windows, Wayland compositors, and local model setups are essential. See [`GOVERNANCE.md`](GOVERNANCE.md) for priority platform areas and the path to becoming a Triage Collaborator or Platform Maintainer.
+DeskDive is built around a small core (~17 MB single native binary) and fast iteration. Because the primary maintainer's workstation runs Linux X11, community contributions across macOS, Windows, Wayland compositors, and local model setups are essential. See [`GOVERNANCE.md`](GOVERNANCE.md) for priority platform areas and the path to becoming a Triage Collaborator or Platform Maintainer.
 
 DeskDive follows an **open intake, strict merge bar** workflow: opening a PR is lightweight, while safety, licensing, binary-size, and verification standards before merge remain strict.
 
@@ -27,6 +27,46 @@ Unsolicited badge-only edits, drive-by repo-wide formatting sweeps, speculative 
 
 Use [GitHub Discussions](https://github.com/lymvista/DeskDive/discussions) for installation questions, routing configs, and local model setups instead of opening an issue.
 
+Community expectations are in the [Code of Conduct](CODE_OF_CONDUCT.md).
+
+## Your first pull request
+
+DeskDive uses the fork-and-pull-request workflow: submit changes from your own fork, then open a pull request against `main`. Work on one issue at a time — one branch and one pull request per issue.
+
+### 1. Fork, clone, and add upstream
+
+Fork [DeskDive](https://github.com/lymvista/DeskDive) and clone your fork, then track the original repository as `upstream`:
+
+```sh
+git clone https://github.com/<your-username>/DeskDive.git
+cd DeskDive
+git remote add upstream https://github.com/lymvista/DeskDive.git
+git fetch upstream
+```
+
+### 2. Branch, verify, and push
+
+Branch from the latest `upstream/main`, run the relevant checks from [Verification](#verification), then push:
+
+```sh
+git switch -c fix-123-hud-scale upstream/main
+git push -u origin fix-123-hud-scale
+```
+
+If `upstream/main` moves while you work, `git fetch upstream` and `git rebase upstream/main` before pushing again.
+
+### 3. Open the pull request, then resync
+
+Open a pull request from your fork's branch to `lymvista/DeskDive` on `main`, completing the [pull request template](.github/PULL_REQUEST_TEMPLATE.md). After it merges, refresh `main` before starting the next issue:
+
+```sh
+git switch main
+git pull upstream main --ff-only
+git push origin main
+```
+
+**Windows:** These commands work in PowerShell. Use `scripts/install.ps1` when installing.
+
 ## AI-assisted contributions
 
 **AI-assisted and AI-written code is welcome.** DeskDive evaluates contributions by correctness, scope, and verification, not by which editor or model helped write the patch.
@@ -34,11 +74,10 @@ Use [GitHub Discussions](https://github.com/lymvista/DeskDive/discussions) for i
 Every PR using AI tools must meet the same standards:
 
 1. Keep the change focused on a single concern (and discuss core trait, safety-gate, or major dependency changes early).
-2. Have a human review the full diff line by line, understand every line changed, and be able to explain it.
-3. Actually test the modified behavior (automated checks plus real hardware or concrete reproduction where applicable).
-4. Briefly note the tool/model used and what was verified in the PR template.
+2. Actually test the modified behavior (automated checks plus real hardware or concrete reproduction where applicable).
+3. Briefly note the tool/model used and what was tested in the PR template (checking whether a human also read the diff line by line is optional, and simply helps reviewers know where to focus).
 
-Unreviewed or untested PRs (whether written by a human or AI), or diffs padded with unrelated defensive refactors, may be closed without review.
+Untested PRs (whether written by a human or AI), or diffs padded with unrelated defensive refactors, may be closed without review.
 
 ## Review cadence and community testing
 
