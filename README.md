@@ -110,7 +110,7 @@ Details are in [`DINO.md`](DINO.md). Upstream DeskDive documentation, including 
 
 ## Contributing
 
-Issues and pull requests are welcome. Please run the checks before submitting:
+Issues and pull requests are welcome: see the [contributing guide](.github/CONTRIBUTING.md). Report security issues privately, as the [security policy](.github/SECURITY.md) describes. Please run the checks before submitting:
 
 ```sh
 cargo fmt --all --check

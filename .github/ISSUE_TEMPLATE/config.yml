@@ -1,11 +1,11 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Questions, Setup & Model Configs (Discussions)
-    url: https://github.com/lymvista/DeskDive/discussions
-    about: Ask installation, routing, Ollama/DeepSeek/Gemini setup, or usage questions here instead of opening an issue
-  - name: Setup & MCP Integration Guide
-    url: https://github.com/lymvista/DeskDive/blob/main/skills/deskdive/SKILL.md
-    about: Step-by-step installation, deskdive doctor --json, and stdio MCP config
-  - name: Security Vulnerability Reporting
-    url: https://github.com/lymvista/DeskDive/blob/main/SECURITY.md
-    about: Do not disclose credentials or security vulnerabilities in public issues
+  - name: Questions, setup and model configs
+    url: https://github.com/AbhijeetKumar1505/Dino/blob/main/docs/dino/architecture.md
+    about: How agents connect over MCP, model routing and profiles, and known gaps. Still stuck? Open a bug report or feature request.
+  - name: Setup and MCP connection guide
+    url: https://github.com/AbhijeetKumar1505/Dino#quick-start-windows
+    about: Install Dino, run dino doctor --json, and connect Claude Code, Codex, Cursor or OpenCode
+  - name: Security vulnerability reporting
+    url: https://github.com/AbhijeetKumar1505/Dino/security/advisories/new
+    about: Report security issues privately. Do not disclose credentials or vulnerabilities in public issues

@@ -33,6 +33,7 @@ Dino is currently based on DeskDive v0.4.0. To pull upstream updates: run `git f
 - **Windows mixed-DPI pointer test.** Dino fixed moves, clicks, drags and scrolls landing off target on monitors that mix scale factors, and submitted the fix upstream as [lymvista/DeskDive#71](https://github.com/lymvista/DeskDive/pull/71). DeskDive v0.4.0 ships an equivalent fix of its own (pointer reads and `SendInput` both run inside the physical-pixel guard), so the pointer code now matches upstream. Dino keeps the hardware regression test `pointer_lands_and_reads_back_on_every_monitor` in `src/desktop/win32.rs`.
 - **Named `dino`.** Since v0.2.0 the binary is `dino`, and the MCP server identifies itself as `dino`. `dino --version` prints Dino's release and the DeskDive version it is built on, for example `dino 0.2.1 (DeskDive 0.4.0)`. Help text, usage messages and `dino doctor` fixes name the `dino` command. `dino connect <host>` and `dino mcp --print-config` register the server under the name `dino`. Since v0.2.1, log lines from the `dino` binary are no longer filtered out, and errors start with `Dino:`.
 - **Documentation and demo.** A new README, the architecture guide (`docs/dino/`), and the draw.io demo with its recording (`examples/drawio-demo/`, `assets/dino/`).
+- **Dino's own project policies.** `.github/SECURITY.md`, `.github/CODE_OF_CONDUCT.md` and `.github/CONTRIBUTING.md` send security reports, conduct reports and contributions to this repository. GitHub reads `.github/` before the repository root, so upstream's root copies stay unchanged and upstream merges stay clean. The issue templates point to Dino's guides and ask for `dino --version` and `dino doctor --json`.
 
 These deliberately keep the upstream `deskdive` name, so existing settings keep working and upstream merges stay easy:
 - the library crate (`deskdive::` paths)
@@ -41,14 +42,14 @@ These deliberately keep the upstream `deskdive` name, so existing settings keep 
 - the example config `deskdive.example.toml`
 - the Linux KDE desktop entry `deskdive.desktop`
 
-Upstream documentation in `docs/` (other than `docs/dino/`), `README.zh-CN.md` and the installer scripts in `scripts/` still describe DeskDive. The terminal console (`dino ui`), the tray tooltip and the setup screen titles still show the DeskDive name.
+Upstream documentation in `docs/` (other than `docs/dino/`), `README.zh-CN.md` and the installer scripts in `scripts/` still describe DeskDive. The terminal console (`dino ui`), the tray tooltip and the setup screen titles still show the DeskDive name. The root `SECURITY.md`, `CODE_OF_CONDUCT.md`, `CONTRIBUTING.md` and `GOVERNANCE.md` are upstream's and describe DeskDive. Dino's versions of the first three are in `.github/`.
 
 ### Files Dino modified or added
 
 As Apache-2.0 section 4(b) asks, these are the files changed from upstream DeskDive. The git history records each change.
 
-- **Modified:** `Cargo.toml`, `src/lib.rs`, `src/main.rs`, `src/cli/mod.rs`, `src/connect/mod.rs`, `src/config/persist.rs`, `src/mcp.rs`, `src/doctor.rs`, `src/desktop/win32.rs` (adds the hardware test), `src/desktop/kwin.rs`, `src/desktop/wayland.rs`, `tests/cli_suite.rs`, `tests/config_v04_suite.rs`, `tests/contracts_suite.rs`, `tests/host_suite.rs`, `tests/native_linux_suite.rs`, `tests/routing_suite.rs` (these run the `dino` binary), `README.md`, `NOTICE`, `LICENSE-MIT` (added a copyright line)
-- **Added:** `DINO.md`, `.gitattributes`, `docs/dino/`, `examples/drawio-demo/`, `assets/dino/`
+- **Modified:** `Cargo.toml`, `src/lib.rs`, `src/main.rs`, `src/cli/mod.rs`, `src/connect/mod.rs`, `src/config/persist.rs`, `src/mcp.rs`, `src/doctor.rs`, `src/desktop/win32.rs` (adds the hardware test), `src/desktop/kwin.rs`, `src/desktop/wayland.rs`, `tests/cli_suite.rs`, `tests/config_v04_suite.rs`, `tests/contracts_suite.rs`, `tests/host_suite.rs`, `tests/native_linux_suite.rs`, `tests/routing_suite.rs` (these run the `dino` binary), `.github/ISSUE_TEMPLATE/config.yml`, `.github/ISSUE_TEMPLATE/bug_report.yml`, `.github/ISSUE_TEMPLATE/platform_field_report.yml`, `README.md`, `NOTICE`, `LICENSE-MIT` (added a copyright line)
+- **Added:** `DINO.md`, `.gitattributes`, `.github/SECURITY.md`, `.github/CODE_OF_CONDUCT.md` (adapted from upstream's copy of the Contributor Covenant), `.github/CONTRIBUTING.md`, `docs/dino/`, `examples/drawio-demo/`, `assets/dino/`
 
 ## License
 
